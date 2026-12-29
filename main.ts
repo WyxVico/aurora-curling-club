@@ -1,3 +1,13 @@
+// Aurora Curling Club — dossier build entry, written for this entry.
+//
+// This file packages the finished game in game/ (8 ends, 3 AI rivals,
+// 16 stones an end, 2-player and training modes) together with the
+// screenshots in screenshots/, and writes dossier.json for the judge
+// using the vendored make.fun library below. The game itself is plain
+// static files with no network requests, so the build is just a copy
+// plus the dossier summary; the caps and refusal reporting that follow
+// are the kit's, kept intact so a refused entry prints every reason.
+//
 // A working best-game-01 entry (Node 22, standard library only): the game is this directory's
 // game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
 // modules, no library and no network request), and the program hands it in. It copies game/ and
@@ -21,6 +31,12 @@ import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTE
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+
+// Build banner for local runs: names the game and its scale so the
+// terminal output is unambiguous when several entries are built in turn.
+const gameName = 'Aurora Curling Club';
+const gameScale = '8 ends, 3 AI rivals, 16 stones an end, 2P + training';
+console.log(`Building dossier for ${gameName} (${gameScale}) -> ${out}`);
 
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
