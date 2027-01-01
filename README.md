@@ -1,4 +1,4 @@
-# Aurora Curling Club — 8 ends · 3 AI rivals · 16 stones an end · 2P + 6 training challenges
+# Aurora Curling Club — 8 ends · 3 AI rivals · live shot-rock tracker · 6 training challenges · local 2P
 
 [![make.fun · best-curling-game-20261228-2125](https://make.fun/badge/best-curling-game-20261228-2125.svg)](https://make.fun/bounty/best-curling-game-20261228-2125?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
 [![rank](https://make.fun/badge/best-curling-game-20261228-2125/WyxVico/aurora-curling-club/rank.svg)](https://make.fun/bounty/best-curling-game-20261228-2125/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
@@ -12,6 +12,11 @@ Viktor Aurora — with **8 stones per team every end** (16 deliveries), or play
 challenges** (button draw, guard wall, takeout, freeze, double takeout, the
 long curl).
 
+- **Live shot-rock tracker**: the moment a stone is away, a big-readout panel
+  tracks it in real time — speed (m/s), distance to the button, live shot
+  status (projected shot rock / guard / through the house…) — with the
+  projected trajectory and predicted stop drawn on the ice, updating as you
+  sweep
 - **Three-stage delivery**: aim the line with the mouse (dotted curl preview),
   lock the weight on a power bar marked GUARD / DRAW / TAKEOUT, then pick your
   curl — ↺ up, straight, or ↻ down

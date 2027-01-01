@@ -2,6 +2,8 @@
 // 8-end tournament vs a 3-rival AI ladder, local 2P, and 6 training challenges.
 // Real sheet physics: friction, curl from rotation, elastic stone collisions,
 // sweeping that cuts friction, free-guard-zone protection, hammer rotation.
+// Every delivery gets a live shot-rock tracker: speed, distance to the button,
+// a projected trajectory + predicted stop, and the shot's live status.
 'use strict';
 
 const W = 1280, H = 800;
@@ -23,6 +25,7 @@ const FRICTION = 54;                             // px/s^2 deceleration
 const SWEEP_FRICTION = 30;                       // while sweeping
 const STONES_PER_END = 8;
 const ENDS = 8;
+const PX_PER_M = 83;                             // 12ft house = 304px ≈ 3.66m, for tracker readouts
 
 const TEAMS = [
   { id: 0, name: 'RED', color: '#e5322d', dark: '#8f1410', light: '#ff8a80' },
@@ -576,6 +579,113 @@ function drawBroom() {
   ctx.restore();
   text('SWEEP!', bx, by - 46, 24, '#0d5aa6', 'center');
 }
+// ---- live shot-rock tracker (shown while a delivery is sliding) ----
+function trackedStone() {
+  const delivered = G.stones.find(s => s.id === G.deliveredId);
+  if (delivered && !delivered.dead && (delivered.vx !== 0 || delivered.vy !== 0)) return delivered;
+  // shooter stopped/dead but struck stones still moving: follow the fastest one
+  let best = null, bs = 0;
+  for (const s of G.stones) {
+    if (s.dead) continue;
+    const sp = Math.hypot(s.vx, s.vy);
+    if (sp > bs) { bs = sp; best = s; }
+  }
+  return best || delivered || null;
+}
+function predictStop(s) {
+  // Roll the tracked stone forward with the same curl + friction the physics
+  // uses (sweep-adjusted), stopping at first contact or out of play.
+  let { x, y, vx, vy } = s;
+  const dec = (G.sweep > 0.25 && s.team === G.turn) ? SWEEP_FRICTION : FRICTION;
+  const points = [];
+  const dt = 1 / 30;
+  for (let i = 0; i < 900; i++) {
+    const sp = Math.hypot(vx, vy);
+    if (sp < 2) break;
+    if (s.spin !== 0) {
+      const curlA = s.spin * 9.5 * Math.min(1, 130 / Math.max(sp, 40));
+      vx += (-vy / sp) * curlA * dt; vy += (vx / sp) * curlA * dt;
+    }
+    const nsp = Math.max(0, sp - dec * dt), k = sp ? nsp / sp : 0;
+    vx *= k; vy *= k; x += vx * dt; y += vy * dt;
+    if (i % 4 === 0) points.push({ x, y });
+    if (y < SHEET.y + 4 || y > SHEET.y + SHEET.h - 4 || x > BACK_X + STONE_R) return { points, x, y, out: true, contact: false };
+    const hit = G.stones.some(o => o !== s && !o.dead && Math.hypot(o.x - x, o.y - y) < STONE_R * 2);
+    if (hit) return { points, x, y, out: false, contact: true };
+  }
+  return { points, x, y, out: false, contact: false };
+}
+function shotStatus(s, pred) {
+  if (s.dead) return 'OUT OF PLAY';
+  const inH = G.stones.filter(inHouse).sort((a, b) => distToTee(a) - distToTee(b));
+  if (inH.length && inH[0] === s) return '★ SHOT ROCK — CLOSEST!';
+  const predDist = Math.hypot(pred.x - TEE.x, pred.y - TEE.y);
+  const bestOther = inH.filter(o => o !== s).reduce((m, o) => Math.min(m, distToTee(o)), Infinity);
+  if (pred.contact) return 'PROJECTED CONTACT';
+  if (pred.out) return 'PROJECTED: THROUGH HOUSE';
+  if (predDist <= HOUSE_R[0] && predDist < bestOther) return '★ PROJECTED SHOT ROCK';
+  if (predDist <= HOUSE_R[0]) return 'PROJECTED: IN THE HOUSE';
+  if (pred.x < HOG_X) return 'PROJECTED: SHORT — HOG RISK';
+  if (pred.x < TEE.x - HOUSE_R[0]) return 'PROJECTED: GUARD';
+  if (Math.hypot(s.vx, s.vy) > 300) return 'TAKEOUT WEIGHT';
+  return 'DRAWING TO THE HOUSE';
+}
+function drawTracker() {
+  if (G.screen !== 'play' || G.phase !== 'sliding') return;
+  const s = trackedStone();
+  if (!s) return;
+  const pred = predictStop(s);
+  const team = TEAMS[s.team];
+  // projected trajectory + predicted stop marker on the ice
+  ctx.save();
+  for (const p of pred.points) {
+    ctx.beginPath(); ctx.arc(p.x, p.y, 5, 0, 6.29);
+    ctx.fillStyle = team.color; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.stroke();
+  }
+  if (!pred.out) {
+    const pulse = 24 + Math.sin(G.time * 6) * 3;
+    ctx.beginPath(); ctx.arc(pred.x, pred.y, pulse, 0, 6.29);
+    ctx.setLineDash([8, 6]); ctx.lineWidth = 4; ctx.strokeStyle = team.color; ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = '#0d3a5f'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(pred.x - 9, pred.y); ctx.lineTo(pred.x + 9, pred.y);
+    ctx.moveTo(pred.x, pred.y - 9); ctx.lineTo(pred.x, pred.y + 9);
+    ctx.stroke();
+    const label = pred.contact ? 'CONTACT POINT' : 'PREDICTED STOP';
+    ctx.font = '800 16px "Segoe UI", system-ui, sans-serif';
+    const lw = ctx.measureText(label).width + 24;
+    const lx = Math.max(SHEET.x + 6, Math.min(pred.x - lw / 2, SHEET.x + SHEET.w - lw - 6));
+    const ly = pred.y - pulse - 34 < SHEET.y + 8 ? pred.y + pulse + 12 : pred.y - pulse - 34;
+    ctx.fillStyle = 'rgba(6,26,48,0.92)'; rr(lx, ly, lw, 28, 14); ctx.fill();
+    text(label, lx + lw / 2, ly + 15, 16, '#ffd54f', 'center');
+  }
+  ctx.restore();
+  // big-readout panel, top-left of the sheet (clear of the house)
+  const x = 64, y = 222, w = 460, h = 176;
+  ctx.fillStyle = 'rgba(5,18,34,0.94)'; rr(x, y, w, h, 18); ctx.fill();
+  ctx.strokeStyle = team.color; ctx.lineWidth = 4; rr(x, y, w, h, 18); ctx.stroke();
+  const blink = Math.sin(G.time * 7) > -0.2;
+  ctx.beginPath(); ctx.arc(x + 30, y + 32, 9, 0, 6.29);
+  ctx.fillStyle = blink ? '#ff3b30' : 'rgba(255,59,48,0.3)'; ctx.fill();
+  text('LIVE SHOT TRACKER', x + 50, y + 33, 30, '#fff');
+  ctx.fillStyle = team.color; rr(x + w - 104, y + 14, 86, 36, 10); ctx.fill();
+  text(team.name, x + w - 61, y + 33, 21, '#fff', 'center');
+  const speed = Math.hypot(s.vx, s.vy) / PX_PER_M;
+  const toButton = distToTee(s) / PX_PER_M;
+  text('SPEED', x + 28, y + 76, 18, '#9fdcff', 'left', 700);
+  text('TO BUTTON', x + 258, y + 76, 18, '#9fdcff', 'left', 700);
+  text(`${speed.toFixed(1)} m/s`, x + 26, y + 112, 52, '#fff');
+  text(`${toButton.toFixed(1)} m`, x + 256, y + 112, 52, '#ffd54f');
+  ctx.strokeStyle = 'rgba(140,200,245,0.35)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x + 238, y + 62); ctx.lineTo(x + 238, y + 128); ctx.stroke();
+  ctx.fillStyle = team.color; rr(x + 18, y + 136, w - 36, 32, 16); ctx.fill();
+  const status = shotStatus(s, pred);
+  ctx.font = '800 23px "Segoe UI", system-ui, sans-serif';
+  const fit = Math.min(23, Math.floor(23 * (w - 64) / Math.max(1, ctx.measureText(status).width)));
+  text(status, x + w / 2, y + 153, fit, '#fff', 'center');
+}
 function drawAimGuide() {
   if (G.screen !== 'play' || !isHumanTurn()) return;
   if (G.phase !== 'aim' && G.phase !== 'power' && G.phase !== 'spin') return;
@@ -734,7 +844,7 @@ function drawMenu() {
   text('CURLING CLUB', 80, 164, 66, '#7fd4ff');
   text('8 ENDS · 3 AI RIVALS · 16 STONES AN END', 80, 212, 23, '#ffd54f');
   text('Aim, set the weight, pick your curl — then sweep', 80, 248, 20, '#cfe6fa', 'left', 600);
-  text('it home. Guards, takeouts, hammer, the lot.', 80, 276, 20, '#cfe6fa', 'left', 600);
+  text('it home. Live shot-rock tracker on every delivery.', 80, 276, 20, '#cfe6fa', 'left', 600);
   // ladder
   RIVALS.forEach((r, i) => {
     const y = 306 + i * 62;
@@ -871,6 +981,7 @@ function draw() {
   drawAimGuide();
   G.stones.filter(s => !s.dead).forEach(s => drawStone(s));
   drawBroom();
+  drawTracker();
   drawHUD();
   drawShotPanel();
 }
@@ -892,10 +1003,10 @@ function applyShot(name) {
     say('End 5 — your draw for shot rock. Lock the weight!', 99);
   } else if (name === 'sweep') {
     stageStones([
-      [1, TEE.x - 16, CY - 24, 0.8], [0, TEE.x + 42, CY + 26, 2.2], [0, TEE.x - 62, CY + 64, 1.1],
+      [1, TEE.x - 16, CY - 64, 0.8], [0, TEE.x + 42, CY + 26, 2.2], [0, TEE.x - 62, CY + 64, 1.1],
       [1, TEE.x + 86, CY - 58, 4.4], [0, 800, CY + 6, 0.3], [1, 714, CY - 48, 3.0],
     ]);
-    const lead = newStone(0, 872, CY - 34); lead.vx = 150; lead.vy = 9; lead.spin = 1; lead.rot = 1.4;
+    const lead = newStone(0, 860, CY - 28); lead.vx = 98; lead.vy = 2; lead.spin = 1; lead.rot = 1.4;
     G.stones.push(lead); G.deliveredId = lead.id;
     G.thrown = [5, 5]; G.turn = 0; G.phase = 'sliding'; G.sweep = 0.92;
     for (let i = 0; i < 46; i++) {
@@ -936,5 +1047,5 @@ function runQA() {
 const params = new URLSearchParams(location.search);
 if (params.has('shot')) applyShot(params.get('shot'));
 if (params.has('qa')) runQA();
-window.__curling = { G, startMatch, deliver, stepPhysics, scoreEnd, CHALLENGES, RIVALS };
+window.__curling = { G, startMatch, deliver, stepPhysics, scoreEnd, predictStop, shotStatus, CHALLENGES, RIVALS };
 requestAnimationFrame(update);
